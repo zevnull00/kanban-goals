@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -33,6 +35,10 @@ APP_FILES = ("index.html", "api.php")
 MAX_FILE_BYTES = {"index.html": 2_000_000, "api.php": 1_000_000}
 MAX_PATCHES = 60
 MAX_PATCH_TEXT = 500_000
+# REG.Cloud may need several minutes to analyze the full application and
+# produce a complete patch. This is a socket inactivity timeout, not a total
+# workflow deadline; the GitHub Actions job has its own larger time limit.
+API_REQUEST_TIMEOUT_SECONDS = int(os.environ.get("REGCLOUD_REQUEST_TIMEOUT_SECONDS", "900"))
 
 
 class AgentError(Exception):
@@ -49,14 +55,38 @@ def api_request(path: str, api_key: str, payload: dict[str, Any] | None = None) 
     if body is not None:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(API_BASE + path, data=body, headers=headers, method="GET" if body is None else "POST")
+    started_at = time.monotonic()
     try:
-        with urllib.request.urlopen(request, timeout=240) as response:
+        with urllib.request.urlopen(
+            request,
+            timeout=API_REQUEST_TIMEOUT_SECONDS,
+        ) as response:
             raw = response.read()
+        elapsed = time.monotonic() - started_at
+        print(
+            f"REGCLOUD_REQUEST path={path} "
+            f"elapsed_seconds={elapsed:.1f} status=success"
+        )
     except urllib.error.HTTPError as exc:
         detail = exc.read(1200).decode("utf-8", errors="replace")
         raise AgentError(f"Рег.облако API вернул HTTP {exc.code}: {detail[:700]}") from None
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise AgentError(f"Не удалось связаться с API Рег.облака: {exc}") from None
+    except (TimeoutError, socket.timeout):
+        elapsed = time.monotonic() - started_at
+        raise AgentError(
+            f"REG.Cloud не вернул полный ответ за {API_REQUEST_TIMEOUT_SECONDS} секунд "
+            f"(endpoint {path}, ожидание {elapsed:.1f} с). "
+            "Запрос остановлен без автоматического повтора, чтобы не создавать "
+            "дублирующую генерацию и лишний расход токенов."
+        ) from None
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            elapsed = time.monotonic() - started_at
+            raise AgentError(
+                f"Истекло время ожидания REG.Cloud через {API_REQUEST_TIMEOUT_SECONDS} секунд "
+                f"(endpoint {path}, ожидание {elapsed:.1f} с)."
+            ) from None
+        raise AgentError(f"Не удалось связаться с API Рег.облака: {reason}") from None
     try:
         result = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
