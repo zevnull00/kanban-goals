@@ -26,7 +26,7 @@ concurrency:
 jobs:
   edit:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       contents: read
     outputs:
@@ -57,6 +57,7 @@ jobs:
           TELEGRAM_USER_ID: ${{ inputs.telegram_user_id }}
           TELEGRAM_CHAT_ID: ${{ inputs.telegram_chat_id }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          REGCLOUD_REQUEST_TIMEOUT_SECONDS: "900"
         run: python agent/telegram_site_agent.py
 
       - name: Report validation stage
