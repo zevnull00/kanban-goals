@@ -6,6 +6,7 @@ Only the two explicitly allowlisted application files can be written.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -73,10 +74,21 @@ def api_request(path: str, api_key: str, payload: dict[str, Any] | None = None) 
     except (TimeoutError, socket.timeout):
         elapsed = time.monotonic() - started_at
         raise AgentError(
-            f"REG.Cloud не вернул полный ответ за {API_REQUEST_TIMEOUT_SECONDS} секунд "
-            f"(endpoint {path}, ожидание {elapsed:.1f} с). "
-            "Запрос остановлен без автоматического повтора, чтобы не создавать "
-            "дублирующую генерацию и лишний расход токенов."
+            f"HTTP 504: REG.Cloud не вернул полный ответ за "
+            f"{API_REQUEST_TIMEOUT_SECONDS} секунд "
+            f"(endpoint {path}, ожидание {elapsed:.1f} с)."
+        ) from None
+    except (
+        http.client.RemoteDisconnected,
+        http.client.IncompleteRead,
+        ConnectionResetError,
+        BrokenPipeError,
+    ) as exc:
+        elapsed = time.monotonic() - started_at
+        raise AgentError(
+            f"HTTP 502: REG.Cloud или промежуточный шлюз закрыл соединение "
+            f"без полного ответа (endpoint {path}, ожидание {elapsed:.1f} с, "
+            f"тип ошибки {type(exc).__name__})."
         ) from None
     except urllib.error.URLError as exc:
         reason = exc.reason
@@ -290,7 +302,10 @@ def run() -> int:
     response = None
     model = ""
     failures: list[str] = []
-    for candidate in models:
+    # A provider-side gateway may close a long generation after ~10 minutes.
+    # Try a small number of different approved models, but keep the job bounded.
+    max_model_attempts = min(3, len(models))
+    for candidate in models[:max_model_attempts]:
         try:
             payload = dict(payload_base)
             payload["model"] = candidate
@@ -301,14 +316,22 @@ def run() -> int:
         except AgentError as exc:
             error = str(exc)
             failures.append(candidate + ": " + error)
-            # Retry another model only for provider/server failures.
+            # Retry another approved model for transient provider/network failures.
             # Authentication, request-format and quota errors need operator action.
             if not any(marker in error for marker in (
                 "HTTP 400", "HTTP 404", "HTTP 408", "HTTP 409",
                 "HTTP 429", "HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504",
             )):
                 raise
-            print("Модель " + candidate + " вернула серверную ошибку; пробую следующую.")
+            print(
+                "Модель " + candidate + " завершилась временной ошибкой: "
+                + error[:350] + "."
+            )
+            if candidate != models[min(max_model_attempts, len(models)) - 1]:
+                send_progress(
+                    "⚠️ Модель " + candidate + " оборвала соединение или вернула "
+                    "ошибку. Пробую следующую доступную модель."
+                )
     if response is None:
         raise AgentError(
             "Все доступные coding-модели REG.Cloud завершились серверной ошибкой. "
