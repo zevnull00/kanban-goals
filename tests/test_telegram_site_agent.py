@@ -49,7 +49,7 @@ class JsonParsingTests(unittest.TestCase):
 
     def test_escaped_quotes_and_nested_braces_inside_strings(self):
         expected = valid_plan([
-            {"file": "index.html", "find": "const text = '{}';", "replace": 'const text = \\'{"ok"}\\';'}
+            {"file": "index.html", "find": "const text = '{}';", "replace": "const text = '{\"ok\"}';"}
         ])
         source = "Результат:\n" + json.dumps(expected, ensure_ascii=False)
         self.assertEqual(extract_json(source), expected)
