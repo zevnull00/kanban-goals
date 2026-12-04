@@ -571,11 +571,11 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       <label for="directionFilter">Показать направление:</label>
       <select id="directionFilter">
         <option value="all">Все направления</option>
-        <option value="career">Карьера</option>
-        <option value="health">Здоровье</option>
-        <option value="study">Учёба</option>
-        <option value="home">Быт</option>
-        <option value="life">Жизнь 💕</option>
+        <option value="career">💼 Карьера</option>
+        <option value="health">🧘 Здоровье</option>
+        <option value="study">📚 Учёба</option>
+        <option value="home">🏠 Быт</option>
+        <option value="life">💕 Жизнь</option>
       </select>
       <span class="notice" id="activeHint" aria-live="polite"></span>
     </div>
@@ -635,9 +635,9 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       <div class="report-filter"><label for="reportDirection">Направление</label>
         <select id="reportDirection">
           <option value="all">Все направления</option>
-          <option value="career">Карьера</option><option value="health">Здоровье</option>
-          <option value="study">Учёба</option><option value="home">Быт</option>
-          <option value="life">Жизнь 💕</option>
+          <option value="career">💼 Карьера</option><option value="health">🧘 Здоровье</option>
+          <option value="study">📚 Учёба</option><option value="home">🏠 Быт</option>
+          <option value="life">💕 Жизнь</option>
         </select>
       </div>
       <button class="btn primary" id="downloadCompletedCsvBtn">Скачать CSV</button>
@@ -689,9 +689,9 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
         <label for="deadlineDirectionFilter">Направление</label>
         <select id="deadlineDirectionFilter">
           <option value="all">Все направления</option>
-          <option value="career">Карьера</option><option value="health">Здоровье</option>
-          <option value="study">Учёба</option><option value="home">Быт</option>
-          <option value="life">Жизнь 💕</option>
+          <option value="career">💼 Карьера</option><option value="health">🧘 Здоровье</option>
+          <option value="study">📚 Учёба</option><option value="home">🏠 Быт</option>
+          <option value="life">💕 Жизнь</option>
         </select>
       </div>
       <div class="report-filter">
@@ -742,7 +742,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     <form id="goalForm">
       <div class="form-grid">
         <div class="field full"><label for="goalTitle">Название цели *</label><input id="goalTitle" name="title" required maxlength="140" placeholder="Например, собрать портфолио"></div>
-        <div class="field"><label for="goalDirection">Направление *</label><select id="goalDirection" name="direction" required><option value="career">Карьера</option><option value="health">Здоровье</option><option value="study">Учёба</option><option value="home">Быт</option><option value="life">Жизнь 💕</option></select></div>
+        <div class="field"><label for="goalDirection">Направление *</label><select id="goalDirection" name="direction" required><option value="career">💼 Карьера</option><option value="health">🧘 Здоровье</option><option value="study">📚 Учёба</option><option value="home">🏠 Быт</option><option value="life">💕 Жизнь</option></select></div>
         <div class="field"><label for="goalColumn">Колонка</label><select id="goalColumn" name="column"><option value="backlog">Хотелось бы начать</option><option value="doing">В работе</option><option value="done">Сделано / Отпраздновано</option><option value="pause">Пауза / Пересмотреть</option></select></div>
         <div class="field full"><label for="goalProject">Проект</label><select id="goalProject" name="projectId"><option value="">Без проекта</option></select><small>Можно перенести сюда ранее созданную цель. Она появится в выбранном проекте как задача.</small></div>
         <div class="field full"><label for="goalWhy">Зачем мне это</label><input id="goalWhy" name="why" maxlength="220" placeholder="Одна фраза о личном смысле"></div>
@@ -780,9 +780,9 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
         <div class="field">
           <label for="deadlineDirection">Направление *</label>
           <select id="deadlineDirection" required>
-            <option value="career">Карьера</option><option value="health">Здоровье</option>
-            <option value="study">Учёба</option><option value="home">Быт</option>
-            <option value="life">Жизнь 💕</option>
+            <option value="career">💼 Карьера</option><option value="health">🧘 Здоровье</option>
+            <option value="study">📚 Учёба</option><option value="home">🏠 Быт</option>
+            <option value="life">💕 Жизнь</option>
           </select>
         </div>
         <div class="field full">
@@ -942,11 +942,11 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
   // Версия схемы данных, сохраняемых на сервере.
   const SCHEMA_VERSION = 4;
   const DIRECTIONS = {
-    career: { label: 'Карьера', color: 'var(--career)' },
-    health: { label: 'Здоровье', color: 'var(--health)' },
-    study: { label: 'Учёба', color: 'var(--study)' },
-    home: { label: 'Быт', color: 'var(--home)' },
-    life: { label: 'Жизнь 💕', color: 'var(--life)' }
+    career: { label: '💼 Карьера', color: 'var(--career)' },
+    health: { label: '🧘 Здоровье', color: 'var(--health)' },
+    study: { label: '📚 Учёба', color: 'var(--study)' },
+    home: { label: '🏠 Быт', color: 'var(--home)' },
+    life: { label: '💕 Жизнь', color: 'var(--life)' }
   };
   const COLUMNS = [
     { id: 'backlog', title: 'Хотелось бы начать', subtitle: 'Идеи, к которым можно вернуться' },
