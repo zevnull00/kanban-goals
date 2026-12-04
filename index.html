@@ -1034,6 +1034,10 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     heart.style.color = color;
     document.documentElement.style.setProperty('--heart-color', color);
   }
+  // Цвет сердца также меняется один раз при каждой загрузке страницы (помимо периодической смены).
+  function applyRandomHeartColorOnLoad() {
+    refreshTitleHeartColor();
+  }
 
   function applyTheme(theme) {
     const normalized = theme === 'dark' ? 'dark' : 'light';
@@ -2711,6 +2715,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
   document.querySelectorAll('[data-view-tab]').forEach(tab => tab.addEventListener('click', () => switchView(tab.dataset.viewTab)));
 
   applyTheme(loadTheme());
+  applyRandomHeartColorOnLoad();
   applyMotivationalPhrases();
   renderBoardNotes();
   updatePrintWeekLabel();
