@@ -77,7 +77,7 @@ function normalize_payload($data): array
     $result = $data;
     $result['schemaVersion'] = isset($data['schemaVersion']) && is_numeric($data['schemaVersion']) ? (int)$data['schemaVersion'] : 4;
     $result['updatedAt'] = isset($data['updatedAt']) && is_string($data['updatedAt']) ? $data['updatedAt'] : gmdate('c');
-    foreach (['cards', 'weekly', 'directionTasks', 'projects', 'deadlines', 'customNotes'] as $key) {
+    foreach (['cards', 'weekly', 'directionTasks', 'projects', 'deadlines', 'customNotes', 'shoppingList'] as $key) {
         $value = $data[$key] ?? [];
         if (!is_array($value)) {
             throw new InvalidArgumentException('Некорректный раздел данных: ' . $key);

@@ -10,7 +10,7 @@
 :root{
   --paper:#faf7f0;--paper-deep:#f1ebdf;--ink:#393a35;--muted:#77786f;
   --line:#e8e0d3;--white:#fffdf8;--shadow:0 5px 18px rgba(67,56,39,.07);
-  --career:#8d9fbd;--health:#91aa91;--study:#c3a17e;--home:#b28fa8;
+  --career:#8d9fbd;--health:#91aa91;--study:#c3a17e;--home:#b28fa8;--life:#d98fa0;
   --green:#7caa83;--yellow:#d7b66f;--red:#c98d83;
 }
 *{box-sizing:border-box}
@@ -203,7 +203,7 @@ body[data-theme="dark"]{
  color-scheme:dark;
  --paper:#14161b;--paper-deep:#1a1d23;--ink:#e8eaf0;--muted:#99a0ac;
  --line:#2b2f38;--white:#1c1f26;--shadow:0 8px 26px rgba(0,0,0,.45);
- --career:#8fa8e6;--health:#7fc39a;--study:#dcb47c;--home:#cf9bd6;
+ --career:#8fa8e6;--health:#7fc39a;--study:#dcb47c;--home:#cf9bd6;--life:#e39bb0;
  --green:#6fbf86;--yellow:#e0c067;--red:#e2897f;
  --control-bg:#1b1e25;--column-bg:#1a1d23;--panel-bg:rgba(26,29,35,.92);
  --card-border:#2d323c;--soft-line:#2b2f38;--table-head:#1a1d23;--input-border:#3a414c;
@@ -476,6 +476,14 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
  .project-task-form textarea,.direction-task-form textarea{height:64px}
 }
 
+.shopping-form{display:flex;gap:8px;margin:0 0 14px}
+.shopping-form input{flex:1}
+.shopping-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--white);border:1px solid var(--line);border-radius:11px;padding:10px 11px}
+.shopping-item.done .shopping-item-text{text-decoration:line-through;color:var(--muted)}
+.shopping-item-check{display:flex;align-items:center;gap:8px;min-width:0;cursor:pointer}
+.shopping-item-check input{width:auto;accent-color:#78927b}
+.shopping-item-text{overflow-wrap:anywhere}
+@media(max-width:520px){.shopping-form{flex-direction:column}.shopping-form .btn{min-height:44px}}
 .app-footer{
   max-width:1500px;margin:28px auto 0;padding:14px 28px 22px;
   border-top:1px solid var(--line);display:flex;justify-content:flex-end;
@@ -518,6 +526,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     <button class="view-tab" data-view-tab="signals" aria-selected="false">Светофор по неделям</button>
     <button class="view-tab" data-view-tab="reports" aria-selected="false">Выполненные задачи</button>
     <button class="view-tab" data-view-tab="deadlines" aria-selected="false">Дедлайны</button>
+    <button class="view-tab" data-view-tab="shopping" aria-selected="false">Список покупок</button>
   </nav>
 
   <section class="view-panel" data-view-panel="board">
@@ -566,6 +575,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
         <option value="health">Здоровье</option>
         <option value="study">Учёба</option>
         <option value="home">Быт</option>
+        <option value="life">Жизнь 💕</option>
       </select>
       <span class="notice" id="activeHint" aria-live="polite"></span>
     </div>
@@ -627,6 +637,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
           <option value="all">Все направления</option>
           <option value="career">Карьера</option><option value="health">Здоровье</option>
           <option value="study">Учёба</option><option value="home">Быт</option>
+          <option value="life">Жизнь 💕</option>
         </select>
       </div>
       <button class="btn primary" id="downloadCompletedCsvBtn">Скачать CSV</button>
@@ -680,6 +691,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
           <option value="all">Все направления</option>
           <option value="career">Карьера</option><option value="health">Здоровье</option>
           <option value="study">Учёба</option><option value="home">Быт</option>
+          <option value="life">Жизнь 💕</option>
         </select>
       </div>
       <div class="report-filter">
@@ -707,6 +719,20 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     </div>
     <p class="notice deadlines-footnote">Красный флажок — большой приоритет. Жёлтый — средний. Сами дедлайны не исчезают после переноса срока или создания задачи.</p>
   </section>
+
+  <section class="view-panel hidden" data-view-panel="shopping" aria-label="Список покупок">
+    <div class="section-head">
+      <div>
+        <h2>Список покупок</h2>
+        <p>Общий список покупок, который сохраняется на сервере вместе с остальными данными. <span data-motivation></span></p>
+      </div>
+    </div>
+    <form id="shoppingForm" class="shopping-form">
+      <input id="shoppingInput" maxlength="180" required placeholder="Что купить…" aria-label="Новая позиция списка покупок">
+      <button class="btn primary" type="submit">＋ Добавить</button>
+    </form>
+    <ul class="direction-task-list" id="shoppingList"></ul>
+  </section>
 </main>
 <footer><span data-motivation></span> Данные сохраняются на сервере и доступны всем, кто вошёл в канбан. Для резервной копии используй «Экспорт».</footer>
 
@@ -716,7 +742,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     <form id="goalForm">
       <div class="form-grid">
         <div class="field full"><label for="goalTitle">Название цели *</label><input id="goalTitle" name="title" required maxlength="140" placeholder="Например, собрать портфолио"></div>
-        <div class="field"><label for="goalDirection">Направление *</label><select id="goalDirection" name="direction" required><option value="career">Карьера</option><option value="health">Здоровье</option><option value="study">Учёба</option><option value="home">Быт</option></select></div>
+        <div class="field"><label for="goalDirection">Направление *</label><select id="goalDirection" name="direction" required><option value="career">Карьера</option><option value="health">Здоровье</option><option value="study">Учёба</option><option value="home">Быт</option><option value="life">Жизнь 💕</option></select></div>
         <div class="field"><label for="goalColumn">Колонка</label><select id="goalColumn" name="column"><option value="backlog">Хотелось бы начать</option><option value="doing">В работе</option><option value="done">Сделано / Отпраздновано</option><option value="pause">Пауза / Пересмотреть</option></select></div>
         <div class="field full"><label for="goalProject">Проект</label><select id="goalProject" name="projectId"><option value="">Без проекта</option></select><small>Можно перенести сюда ранее созданную цель. Она появится в выбранном проекте как задача.</small></div>
         <div class="field full"><label for="goalWhy">Зачем мне это</label><input id="goalWhy" name="why" maxlength="220" placeholder="Одна фраза о личном смысле"></div>
@@ -756,6 +782,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
           <select id="deadlineDirection" required>
             <option value="career">Карьера</option><option value="health">Здоровье</option>
             <option value="study">Учёба</option><option value="home">Быт</option>
+            <option value="life">Жизнь 💕</option>
           </select>
         </div>
         <div class="field full">
@@ -839,7 +866,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     // Однократный перенос старого состояния из браузера в серверное хранилище.
     let initialData = {
       schemaVersion: 4, cards: [], weekly: [], directionTasks: [],
-      projects: [], deadlines: [], customNotes: []
+      projects: [], deadlines: [], customNotes: [], shoppingList: []
     };
     try {
       const raw = localStorage.getItem('kanbanGoals.v1');
@@ -918,7 +945,8 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     career: { label: 'Карьера', color: 'var(--career)' },
     health: { label: 'Здоровье', color: 'var(--health)' },
     study: { label: 'Учёба', color: 'var(--study)' },
-    home: { label: 'Быт', color: 'var(--home)' }
+    home: { label: 'Быт', color: 'var(--home)' },
+    life: { label: 'Жизнь 💕', color: 'var(--life)' }
   };
   const COLUMNS = [
     { id: 'backlog', title: 'Хотелось бы начать', subtitle: 'Идеи, к которым можно вернуться' },
@@ -1059,7 +1087,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     d.setDate(d.getDate() - day);
     return localDateString(d);
   }
-  function emptyState() { return { cards: [], weekly: [], directionTasks: [], projects: [], deadlines: [], customNotes: [] }; }
+  function emptyState() { return { cards: [], weekly: [], directionTasks: [], projects: [], deadlines: [], customNotes: [], shoppingList: [] }; }
 
   function validCard(card) {
     return card && typeof card === 'object' &&
@@ -1180,6 +1208,14 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
   function normalizeCustomNote(note) {
     return { ...note, id: String(note.id || uid()), text: note.text.trim(), createdAt: note.createdAt || nowISO() };
   }
+  function validShoppingItem(item) {
+    return item && typeof item === 'object' && typeof item.id === 'string' && item.id.length > 0 &&
+      typeof item.text === 'string' && item.text.trim().length > 0 &&
+      (item.done === undefined || typeof item.done === 'boolean');
+  }
+  function normalizeShoppingItem(item) {
+    return { ...item, id: String(item.id || uid()), text: item.text.trim(), done: Boolean(item.done), createdAt: item.createdAt || nowISO() };
+  }
 
   function validProject(project) {
     return project && typeof project === 'object' && typeof project.id === 'string' && project.id.length > 0 &&
@@ -1207,12 +1243,14 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     if (data.projects !== undefined && !Array.isArray(data.projects)) throw new Error('Поле projects должно быть массивом.');
     if (data.deadlines !== undefined && !Array.isArray(data.deadlines)) throw new Error('Поле deadlines должно быть массивом.');
     if (data.customNotes !== undefined && !Array.isArray(data.customNotes)) throw new Error('Поле customNotes должно быть массивом.');
+    if (data.shoppingList !== undefined && !Array.isArray(data.shoppingList)) throw new Error('Поле shoppingList должно быть массивом.');
     if (!data.cards.every(validCard)) throw new Error('Одна или несколько карточек имеют неверную структуру или обязательные поля.');
     if (!data.weekly.every(validWeekly)) throw new Error('Одна или несколько записей светофора имеют неверную структуру.');
     if (Array.isArray(data.directionTasks) && !data.directionTasks.every(validDirectionTask)) throw new Error('Одна или несколько задач направления имеют неверную структуру.');
     if (Array.isArray(data.projects) && !data.projects.every(validProject)) throw new Error('Один или несколько проектов имеют неверную структуру.');
     if (Array.isArray(data.deadlines) && !data.deadlines.every(validDeadline)) throw new Error('Один или несколько дедлайнов имеют неверную структуру.');
     if (Array.isArray(data.customNotes) && !data.customNotes.every(validCustomNote)) throw new Error('Одна или несколько пользовательских заметок имеют неверную структуру.');
+    if (Array.isArray(data.shoppingList) && !data.shoppingList.every(validShoppingItem)) throw new Error('Одна или несколько позиций списка покупок имеют неверную структуру.');
     return {
       ...data,
       cards: data.cards.map(normalizeCard),
@@ -1220,7 +1258,8 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       directionTasks: Array.isArray(data.directionTasks) ? data.directionTasks.map(normalizeDirectionTask) : [],
       projects: Array.isArray(data.projects) ? data.projects.map(normalizeProject) : [],
       deadlines: Array.isArray(data.deadlines) ? data.deadlines.map(normalizeDeadline) : [],
-      customNotes: Array.isArray(data.customNotes) ? data.customNotes.map(normalizeCustomNote) : []
+      customNotes: Array.isArray(data.customNotes) ? data.customNotes.map(normalizeCustomNote) : [],
+      shoppingList: Array.isArray(data.shoppingList) ? data.shoppingList.map(normalizeShoppingItem) : []
     };
   }
   // Временное локальное хранение: данные находятся в localStorage этого браузера.
@@ -1240,7 +1279,9 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       deadlines: Array.isArray(data.deadlines)
         ? data.deadlines.filter(validDeadline).map(normalizeDeadline) : [],
       customNotes: Array.isArray(data.customNotes)
-        ? data.customNotes.filter(validCustomNote).map(normalizeCustomNote) : []
+        ? data.customNotes.filter(validCustomNote).map(normalizeCustomNote) : [],
+      shoppingList: Array.isArray(data.shoppingList)
+        ? data.shoppingList.filter(validShoppingItem).map(normalizeShoppingItem) : []
     };
   }
 
@@ -1255,7 +1296,8 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       directionTasks: state.directionTasks,
       projects: state.projects,
       deadlines: state.deadlines,
-      customNotes: state.customNotes
+      customNotes: state.customNotes,
+      shoppingList: state.shoppingList
     }));
     serverSaveQueue = serverSaveQueue.catch(() => undefined)
       .then(() => window.kanbanApi('save', { data: payload }))
@@ -2323,6 +2365,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     if (view === 'signals') renderSignals();
     if (view === 'reports') renderReport();
     if (view === 'deadlines') renderDeadlines();
+    if (view === 'shopping') renderShopping();
   }
 
   // Список проектов в форме цели. Проект выбирается только из того же направления.
@@ -2499,7 +2542,8 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       directionTasks: state.directionTasks,
       projects: state.projects,
       deadlines: state.deadlines,
-      customNotes: state.customNotes
+      customNotes: state.customNotes,
+      shoppingList: state.shoppingList
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -2518,7 +2562,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     try {
       const parsed = JSON.parse(await file.text());
       pendingImport = validateImport(parsed);
-      $('#importSummary').textContent = `Проверка пройдена: ${pendingImport.cards.length} карточек, ${pendingImport.projects.length} проектов, ${pendingImport.deadlines.length} дедлайнов, ${pendingImport.directionTasks.length} задач направлений и ${pendingImport.weekly.length} записей светофора.`;
+      $('#importSummary').textContent = `Проверка пройдена: ${pendingImport.cards.length} карточек, ${pendingImport.projects.length} проектов, ${pendingImport.deadlines.length} дедлайнов, ${pendingImport.directionTasks.length} задач направлений, ${pendingImport.shoppingList.length} позиций списка покупок и ${pendingImport.weekly.length} записей светофора.`;
       importDialog.showModal();
     } catch (error) {
       pendingImport = null;
@@ -2539,7 +2583,8 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
         directionTasks: pendingImport.directionTasks,
         projects: pendingImport.projects,
         deadlines: pendingImport.deadlines,
-        customNotes: pendingImport.customNotes
+        customNotes: pendingImport.customNotes,
+        shoppingList: pendingImport.shoppingList
       };
     } else {
       const cardIdMap = new Map();
@@ -2570,10 +2615,12 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
         boardCardId: item.boardCardId ? (cardIdMap.get(item.boardCardId) || '') : ''
       }));
       const noteAdditions = pendingImport.customNotes.map(note => ({ ...note, id: uid() }));
+      const shoppingAdditions = pendingImport.shoppingList.map(item => ({ ...item, id: uid() }));
       state.cards.push(...cardAdditions);
       state.projects.push(...projectAdditions);
       state.deadlines.push(...deadlineAdditions);
       state.customNotes.push(...noteAdditions);
+      state.shoppingList.push(...shoppingAdditions);
       const weeks = new Map(state.weekly.map(w => [w.week, w]));
       pendingImport.weekly.forEach(item => weeks.set(item.week, item));
       state.weekly = [...weeks.values()];
@@ -2607,6 +2654,45 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     saveState();
     renderBoardNotes();
     showToast('Заметка добавлена.');
+  });
+
+  function renderShopping() {
+    const list = $('#shoppingList');
+    if (!list) return;
+    const items = Array.isArray(state.shoppingList) ? state.shoppingList : [];
+    if (!items.length) {
+      list.innerHTML = '<li class="empty">Список покупок пуст.</li>';
+      return;
+    }
+    list.innerHTML = items.map(item => `
+      <li class="shopping-item ${item.done ? 'done' : ''}" data-shopping-id="${escapeHTML(item.id)}">
+        <label class="shopping-item-check"><input type="checkbox" data-shopping-toggle="${escapeHTML(item.id)}" ${item.done ? 'checked' : ''} aria-label="Отметить как куплено"><span class="shopping-item-text">${escapeHTML(item.text)}</span></label>
+        <button class="icon-btn danger" type="button" data-shopping-delete="${escapeHTML(item.id)}" aria-label="Удалить позицию">Удалить</button>
+      </li>`).join('');
+    list.querySelectorAll('[data-shopping-toggle]').forEach(input => input.addEventListener('change', () => {
+      const item = state.shoppingList.find(i => i.id === input.dataset.shoppingToggle);
+      if (!item) return;
+      item.done = input.checked;
+      saveState();
+      renderShopping();
+    }));
+    list.querySelectorAll('[data-shopping-delete]').forEach(btn => btn.addEventListener('click', () => {
+      state.shoppingList = state.shoppingList.filter(i => i.id !== btn.dataset.shoppingDelete);
+      saveState();
+      renderShopping();
+    }));
+  }
+  $('#shoppingForm').addEventListener('submit', event => {
+    event.preventDefault();
+    const input = $('#shoppingInput');
+    const value = input.value.trim();
+    if (!value) { input.focus(); return; }
+    if (!Array.isArray(state.shoppingList)) state.shoppingList = [];
+    state.shoppingList.push({ id: uid(), text: value, done: false, createdAt: nowISO() });
+    input.value = '';
+    saveState();
+    renderShopping();
+    showToast('Добавлено в список покупок.');
   });
 
   $('#printBtn').addEventListener('click', () => {
