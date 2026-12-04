@@ -68,7 +68,7 @@ function storage_directory(): string
     return $directory;
 }
 
-function normalize_payload($data): array
+function normalize_payload($data, bool $fillMissingSections = true): array
 {
     if (!is_array($data)) {
         throw new InvalidArgumentException('Данные канбана имеют неверный формат.');
@@ -78,7 +78,15 @@ function normalize_payload($data): array
     $result['schemaVersion'] = isset($data['schemaVersion']) && is_numeric($data['schemaVersion']) ? (int)$data['schemaVersion'] : 4;
     $result['updatedAt'] = isset($data['updatedAt']) && is_string($data['updatedAt']) ? $data['updatedAt'] : gmdate('c');
     foreach (['cards', 'weekly', 'directionTasks', 'projects', 'deadlines', 'customNotes', 'shoppingList'] as $key) {
-        $value = $data[$key] ?? [];
+        if (!array_key_exists($key, $data)) {
+            // While saving, keep omitted sections omitted until legacy-client fields
+            // have been merged from the current server snapshot.
+            if ($fillMissingSections) {
+                $result[$key] = [];
+            }
+            continue;
+        }
+        $value = $data[$key];
         if (!is_array($value)) {
             throw new InvalidArgumentException('Некорректный раздел данных: ' . $key);
         }
@@ -279,7 +287,9 @@ try {
     }
 
     if ($action === 'save') {
-        $data = normalize_payload($input['data'] ?? null);
+        // Do not synthesize empty defaults before comparing with the current
+        // server snapshot: an older browser client may not know newer sections.
+        $data = normalize_payload($input['data'] ?? null, false);
         with_storage_lock(function (string $directory) use (&$data): void {
             $current = read_data_locked($directory);
             if ($current !== null) {
@@ -294,9 +304,11 @@ try {
                 // Перед миграцией сохраняем точную копию исходного JSON вне публичного каталога.
                 backup_before_schema_upgrade($directory, $current, $data);
 
-                // Старые клиенты не должны случайно стереть новые поля или новые разделы.
+                // Restore sections omitted by older clients, preserving explicit [] as a real clear.
                 $data = preserve_omitted_fields($data, $current);
             }
+            // Only fill defaults after omitted fields have been restored.
+            $data = normalize_payload($data);
             write_data_locked($directory, $data);
         });
         api_response(200, ['ok' => true, 'savedAt' => gmdate('c')]);
