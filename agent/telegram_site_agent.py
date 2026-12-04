@@ -194,25 +194,119 @@ def send_progress(message: str) -> None:
         print("Не удалось отправить обновление прогресса в Telegram: " + type(exc).__name__)
 
 
+def _diagnostic_fragment(value: str, limit: int = 700) -> str:
+    """Return a bounded, single-line fragment without exposing long user payloads."""
+    compact = " ".join(value.replace("\r", " ").replace("\n", " ").split())
+    if len(compact) <= limit:
+        return compact
+    half = limit // 2
+    return compact[:half] + " …[обрезано]… " + compact[-half:]
+
+
+def _json_error(error: json.JSONDecodeError, source: str) -> str:
+    return (
+        f"{error.msg}; line={error.lineno}, column={error.colno}, "
+        f"char={error.pos}; excerpt={_diagnostic_fragment(source[max(0, error.pos - 100):error.pos + 100], 200)!r}"
+    )
+
+
 def extract_json(text: str) -> dict[str, Any]:
-    cleaned = text.strip()
+    """Parse exactly one JSON object, tolerating fences and surrounding prose."""
+    if not isinstance(text, str) or not text.strip():
+        raise AgentError("Модель вернула пустой текст вместо JSON-плана.")
+
+    cleaned = text.strip().lstrip("\ufeff")
     fence = chr(96) * 3
+
+    # Remove a single outer Markdown fence only when it encloses the whole response.
     if cleaned.startswith(fence):
-        cleaned = re.sub(r"^" + re.escape(fence) + r"(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\s*" + re.escape(fence) + r"$", "", cleaned)
+        first_newline = cleaned.find("\n")
+        if first_newline != -1 and cleaned.rstrip().endswith(fence):
+            header = cleaned[3:first_newline].strip().lower()
+            if header in ("", "json"):
+                cleaned = cleaned[first_newline + 1:].rstrip()
+                cleaned = cleaned[:-3].rstrip()
+
+    decoder = json.JSONDecoder()
+    errors: list[json.JSONDecodeError] = []
     try:
-        parsed = json.loads(cleaned)
-    except json.JSONDecodeError:
-        start, end = cleaned.find("{"), cleaned.rfind("}")
-        if start < 0 or end <= start:
-            raise AgentError("Модель не вернула JSON с планом изменений.") from None
-        try:
-            parsed = json.loads(cleaned[start:end + 1])
-        except json.JSONDecodeError:
-            raise AgentError("Модель вернула некорректный JSON с планом изменений.") from None
+        value, end = decoder.raw_decode(cleaned)
+        trailing = cleaned[end:].strip()
+        if not trailing:
+            parsed = value
+        else:
+            raise json.JSONDecodeError("Extra data after JSON value", cleaned, end)
+    except json.JSONDecodeError as exc:
+        errors.append(exc)
+        parsed = None
+
+    if parsed is None:
+        # Scan candidate object starts and let JSONDecoder correctly handle strings,
+        # escaped quotes, nested objects and braces inside string values.
+        candidates: list[tuple[int, Any, int]] = []
+        for pos, char in enumerate(cleaned):
+            if char != "{":
+                continue
+            try:
+                value, end = decoder.raw_decode(cleaned, pos)
+            except json.JSONDecodeError as exc:
+                errors.append(exc)
+                continue
+            if isinstance(value, dict):
+                candidates.append((pos, value, end))
+
+        # More than one top-level object is ambiguous: never guess which plan to apply.
+        top_level = []
+        for candidate in candidates:
+            pos, value, end = candidate
+            if not any(parent_pos < pos and parent_end >= end for parent_pos, _, parent_end in candidates):
+                top_level.append(candidate)
+        if len(top_level) != 1:
+            if errors:
+                best = min(errors, key=lambda item: abs(item.pos - len(cleaned)))
+                detail = _json_error(best, cleaned)
+            else:
+                detail = "JSON-объект не найден"
+            raise AgentError(
+                f"Не удалось однозначно извлечь один JSON-объект плана "
+                f"(кандидатов верхнего уровня: {len(top_level)}; {detail})."
+            ) from None
+        _, parsed, _ = top_level[0]
+
     if not isinstance(parsed, dict):
-        raise AgentError("План изменений должен быть JSON-объектом.")
+        raise AgentError(f"Корневое значение плана должно быть объектом, получен {type(parsed).__name__}.")
     return parsed
+
+
+def validate_plan(plan: dict[str, Any]) -> tuple[str, list[dict[str, Any]], Any]:
+    """Validate the complete plan shape before any working-copy file is modified."""
+    required = {"summary", "changes", "clarification"}
+    missing = required - set(plan)
+    if missing:
+        raise AgentError("В плане отсутствуют обязательные поля: " + ", ".join(sorted(missing)))
+    summary = plan["summary"]
+    patches = plan["changes"]
+    clarification = plan["clarification"]
+    if not isinstance(summary, str):
+        raise AgentError("Поле summary должно быть строкой.")
+    if not isinstance(patches, list):
+        raise AgentError("Поле changes должно быть массивом.")
+    if clarification is not None and not isinstance(clarification, str):
+        raise AgentError("Поле clarification должно быть строкой или null.")
+    if len(patches) > MAX_PATCHES:
+        raise AgentError("Модель предложила слишком много операций.")
+    for number, patch in enumerate(patches, start=1):
+        if not isinstance(patch, dict):
+            raise AgentError(f"Операция {number} должна быть объектом.")
+        if set(patch) != {"file", "find", "replace"}:
+            raise AgentError(f"Операция {number}: ожидаются только поля file, find и replace.")
+        if patch["file"] not in APP_FILES:
+            raise AgentError(f"Операция {number}: файл не входит в разрешённый список.")
+        if not isinstance(patch["find"], str) or not isinstance(patch["replace"], str):
+            raise AgentError(f"Операция {number}: find и replace должны быть строками.")
+        if not patch["find"]:
+            raise AgentError(f"Операция {number}: find не может быть пустым.")
+    return summary.strip(), patches, clarification
 
 
 def write_output(changed: bool, message: str, usage_summary: str = "") -> None:
@@ -366,8 +460,10 @@ def run() -> int:
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         raise AgentError("Модель не вернула вариант ответа.")
     choice = choices[0]
-    if choice.get("finish_reason") == "length":
-        raise AgentError("Ответ модели не поместился в лимит токенов; изменений не внесено.")
+    finish_reason = choice.get("finish_reason")
+    print(f"REGCLOUD_COMPLETION model={model} finish_reason={finish_reason!r} choice_keys={sorted(choice.keys())}")
+    if finish_reason == "length":
+        raise AgentError("Ответ модели обрезан по лимиту генерации (finish_reason=length); изменений не внесено.")
     message = choice.get("message", {})
     content = message.get("content") if isinstance(message, dict) else None
     if isinstance(content, list):
@@ -375,15 +471,14 @@ def run() -> int:
     if not isinstance(content, str) or not content.strip():
         raise AgentError("Модель вернула пустой ответ.")
 
+    print(f"REGCLOUD_CONTENT model={model} chars={len(content)} bytes={len(content.encode('utf-8'))} content_type={type(message.get('content')).__name__ if isinstance(message, dict) else 'unknown'} prefix={_diagnostic_fragment(content[:1000], 500)!r} suffix={_diagnostic_fragment(content[-1000:], 500)!r}")
     send_progress("🛠️ Ответ модели получен. Проверяю план изменений и совместимость с текущими данными.")
-    plan = extract_json(content)
-    summary = str(plan.get("summary") or "").strip()
-    clarification = plan.get("clarification")
-    patches = plan.get("changes")
-    if not isinstance(patches, list):
-        raise AgentError("В JSON-плане отсутствует массив changes.")
-    if len(patches) > MAX_PATCHES:
-        raise AgentError("Модель предложила слишком много операций замены.")
+    try:
+        plan = extract_json(content)
+        summary, patches, clarification = validate_plan(plan)
+    except AgentError as parse_error:
+        print(f"REGCLOUD_PLAN_INVALID model={model} chars={len(content)} reason={_diagnostic_fragment(str(parse_error), 900)!r}", file=sys.stderr)
+        raise
     if clarification:
         summary = summary or str(clarification).strip()
     if not patches:
