@@ -60,6 +60,9 @@ jobs:
           REGCLOUD_REQUEST_TIMEOUT_SECONDS: "900"
         run: python agent/telegram_site_agent.py
 
+      - name: Run isolated agent and storage reliability tests
+        run: python -m unittest discover -s tests -v
+
       - name: Report validation stage
         if: always()
         env:
