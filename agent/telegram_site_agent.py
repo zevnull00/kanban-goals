@@ -296,18 +296,39 @@ def validate_plan(plan: dict[str, Any]) -> tuple[str, list[dict[str, Any]], Any]
         raise AgentError("Поле clarification должно быть строкой или null.")
     if len(patches) > MAX_PATCHES:
         raise AgentError("Модель предложила слишком много операций.")
+    normalized_patches: list[dict[str, str]] = []
+    ignored_metadata: dict[str, int] = {}
+    required_patch_fields = {"file", "find", "replace"}
     for number, patch in enumerate(patches, start=1):
         if not isinstance(patch, dict):
             raise AgentError(f"Операция {number} должна быть объектом.")
-        if set(patch) != {"file", "find", "replace"}:
-            raise AgentError(f"Операция {number}: ожидаются только поля file, find и replace.")
-        if patch["file"] not in APP_FILES:
+        missing = required_patch_fields - set(patch)
+        if missing:
+            raise AgentError(
+                f"Операция {number}: отсутствуют обязательные поля "
+                + ", ".join(sorted(missing)) + "."
+            )
+        extra_fields = set(patch) - required_patch_fields
+        for field in extra_fields:
+            # Patch metadata is informational only and is never passed to the applier.
+            safe_field = str(field)[:80]
+            ignored_metadata[safe_field] = ignored_metadata.get(safe_field, 0) + 1
+        filename = patch["file"]
+        find = patch["find"]
+        replacement = patch["replace"]
+        if not isinstance(filename, str) or filename not in APP_FILES:
             raise AgentError(f"Операция {number}: файл не входит в разрешённый список.")
-        if not isinstance(patch["find"], str) or not isinstance(patch["replace"], str):
+        if not isinstance(find, str) or not isinstance(replacement, str):
             raise AgentError(f"Операция {number}: find и replace должны быть строками.")
-        if not patch["find"]:
+        if not find:
             raise AgentError(f"Операция {number}: find не может быть пустым.")
-    return summary.strip(), patches, clarification
+        normalized_patches.append({"file": filename, "find": find, "replace": replacement})
+    if ignored_metadata:
+        print(
+            "REGCLOUD_PLAN_METADATA_IGNORED "
+            + json.dumps(ignored_metadata, ensure_ascii=False, sort_keys=True)
+        )
+    return summary.strip(), normalized_patches, clarification
 
 
 def write_output(changed: bool, message: str, usage_summary: str = "") -> None:
