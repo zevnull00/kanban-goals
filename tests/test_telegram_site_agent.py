@@ -133,7 +133,7 @@ class AtomicPatchTests(unittest.TestCase):
         self.assertEqual(self.original["index.html"], "alpha beta")
 
     def test_failure_in_later_patch_never_mutates_original_snapshot(self):
-        with self.assertRaisesRegex(AgentError, "найдено 0 раз"):
+        with self.assertRaisesRegex(AgentError, "найден 0 раз"):
             apply_patches(self.original, [
                 {"file": "index.html", "find": "alpha", "replace": "changed"},
                 {"file": "api.php", "find": "not-present", "replace": "bad"},
