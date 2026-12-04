@@ -124,9 +124,13 @@ def choose_models(api_key: str) -> list[str]:
     normalized = [(model_id, model_id.lower().replace("_", "-")) for model_id in model_ids]
     # REG.Cloud may prefix vendor/model IDs (for example, anthropic/claude-...).
     # Match the vendor name anywhere in the ID instead of requiring it at position 0.
+    # gpt-5.1-codex-mini repeatedly lost its connection in real production runs
+    # (HTTP 504 after 900.8s and RemoteDisconnected after 601.3s). Exclude this
+    # unstable endpoint instead of making every task wait for a predictable failure.
     approved = [
         (original, norm) for original, norm in normalized
-        if "claude" in norm or "gpt-" in norm or "chatgpt" in norm
+        if ("claude" in norm or "gpt-" in norm or "chatgpt" in norm)
+        and "gpt-5.1-codex-mini" not in norm
     ]
     ordered: list[str] = []
 
@@ -135,14 +139,11 @@ def choose_models(api_key: str) -> list[str]:
             if original not in ordered:
                 ordered.append(original)
 
-    # Low-cost coding model first.
-    add([(original, norm) for original, norm in approved if "gpt-5.1-codex-mini" in norm])
-
-    # Sonnet is the cost/quality sweet spot for substantial code changes.
-    # Keep all available Sonnet variants as fallback candidates.
+    # Start with the Claude Sonnet family: claude-5-sonnet returned complete
+    # responses in both recent real runs, including the last 17.9-second call.
     add([(original, norm) for original, norm in approved if "claude" in norm and "sonnet" in norm])
 
-    # Then use stronger OpenAI coding endpoints.
+    # Then use OpenAI coding-specialized models as the first GPT fallback.
     add([(original, norm) for original, norm in approved if "gpt-5.3-codex" in norm])
     add([(original, norm) for original, norm in approved if "codex" in norm])
 
