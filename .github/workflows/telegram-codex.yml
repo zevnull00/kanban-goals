@@ -60,17 +60,22 @@ jobs:
           REGCLOUD_REQUEST_TIMEOUT_SECONDS: "900"
         run: python agent/telegram_site_agent.py
 
+      - name: Run isolated agent and storage reliability tests
+        id: reliability
+        run: python -m unittest discover -s tests -v
+
       - name: Report validation stage
         if: always()
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ inputs.telegram_chat_id }}
           AGENT_RESULT: ${{ steps.agent.outcome }}
+          RELIABILITY_RESULT: ${{ steps.reliability.outcome }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$AGENT_RESULT" == "success" ]]; then
-            TEXT="🔍 Агент завершил подготовку изменений. Проверяю JavaScript, PHP и целостность патча."
+          if [[ "$AGENT_RESULT" == "success" && "$RELIABILITY_RESULT" == "success" ]]; then
+            TEXT="🔍 Агент подготовил изменения, тесты надёжности пройдены. Проверяю JavaScript, PHP и целостность патча."
           else
             TEXT="⚠️ Агент не смог подготовить изменения. Собираю отчёт об ошибке."
           fi

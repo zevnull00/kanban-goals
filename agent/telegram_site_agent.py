@@ -211,8 +211,39 @@ def _json_error(error: json.JSONDecodeError, source: str) -> str:
     )
 
 
+def _balanced_json_end(source: str, start: int) -> int | None:
+    """Find a balanced JSON object/array end, respecting escaped quotes."""
+    if start >= len(source) or source[start] not in "{[":
+        return None
+    closing = {"{": "}", "[": "]"}
+    stack: list[str] = []
+    in_string = False
+    escaped = False
+    for pos in range(start, len(source)):
+        char = source[pos]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "{[":
+            stack.append(closing[char])
+        elif char in "}]":
+            if not stack or char != stack[-1]:
+                return None
+            stack.pop()
+            if not stack:
+                return pos
+    return None
+
+
 def extract_json(text: str) -> dict[str, Any]:
-    """Parse exactly one JSON object, tolerating fences and surrounding prose."""
+    """Parse exactly one JSON object; never salvage a nested object from a truncated plan."""
     if not isinstance(text, str) or not text.strip():
         raise AgentError("Модель вернула пустой текст вместо JSON-плана.")
 
@@ -229,51 +260,60 @@ def extract_json(text: str) -> dict[str, Any]:
                 cleaned = cleaned[:-3].rstrip()
 
     decoder = json.JSONDecoder()
-    errors: list[json.JSONDecodeError] = []
+    direct_error: json.JSONDecodeError | None = None
     try:
         value, end = decoder.raw_decode(cleaned)
-        trailing = cleaned[end:].strip()
-        if not trailing:
-            parsed = value
-        else:
-            raise json.JSONDecodeError("Extra data after JSON value", cleaned, end)
+        if not cleaned[end:].strip():
+            if not isinstance(value, dict):
+                raise AgentError(
+                    f"Корневое значение плана должно быть объектом, получен {type(value).__name__}."
+                )
+            return value
+        direct_error = json.JSONDecodeError("Extra data after JSON value", cleaned, end)
     except json.JSONDecodeError as exc:
-        errors.append(exc)
-        parsed = None
+        direct_error = exc
 
-    if parsed is None:
-        # Scan candidate object starts and let JSONDecoder correctly handle strings,
-        # escaped quotes, nested objects and braces inside string values.
-        candidates: list[tuple[int, Any, int]] = []
-        for pos, char in enumerate(cleaned):
-            if char != "{":
-                continue
-            try:
-                value, end = decoder.raw_decode(cleaned, pos)
-            except json.JSONDecodeError as exc:
-                errors.append(exc)
-                continue
-            if isinstance(value, dict):
-                candidates.append((pos, value, end))
-
-        # More than one top-level object is ambiguous: never guess which plan to apply.
-        top_level = []
-        for candidate in candidates:
-            pos, value, end = candidate
-            if not any(parent_pos < pos and parent_end >= end for parent_pos, _, parent_end in candidates):
-                top_level.append(candidate)
-        if len(top_level) != 1:
-            if errors:
-                best = min(errors, key=lambda item: abs(item.pos - len(cleaned)))
-                detail = _json_error(best, cleaned)
-            else:
-                detail = "JSON-объект не найден"
+    # Walk balanced top-level containers. Once an opening brace is seen, skip the
+    # entire balanced region even when its JSON is malformed. This prevents a valid
+    # nested patch object from being mistaken for a complete plan if the outer plan
+    # was truncated or malformed.
+    candidates: list[tuple[int, Any]] = []
+    pos = 0
+    while pos < len(cleaned):
+        object_pos = cleaned.find("{", pos)
+        array_pos = cleaned.find("[", pos)
+        starts = [item for item in (object_pos, array_pos) if item >= 0]
+        if not starts:
+            break
+        start = min(starts)
+        end = _balanced_json_end(cleaned, start)
+        if end is None:
+            excerpt = _diagnostic_fragment(cleaned[start:start + 240], 240)
             raise AgentError(
-                f"Не удалось однозначно извлечь один JSON-объект плана "
-                f"(кандидатов верхнего уровня: {len(top_level)}; {detail})."
+                f"Ответ содержит незакрытый JSON-контейнер; вероятно, план обрезан. "
+                f"Начало фрагмента: {excerpt!r}."
             ) from None
-        _, parsed, _ = top_level[0]
+        fragment = cleaned[start:end + 1]
+        try:
+            value = json.loads(fragment)
+        except json.JSONDecodeError:
+            pos = end + 1
+            continue
+        if isinstance(value, (dict, list)):
+            candidates.append((start, value))
+        pos = end + 1
 
+    if len(candidates) != 1:
+        if direct_error is not None:
+            detail = _json_error(direct_error, cleaned)
+        else:
+            detail = "JSON-объект не найден"
+        raise AgentError(
+            f"Не удалось однозначно извлечь один JSON-объект плана "
+            f"(найдено JSON-контейнеров верхнего уровня: {len(candidates)}; {detail})."
+        ) from None
+
+    _, parsed = candidates[0]
     if not isinstance(parsed, dict):
         raise AgentError(f"Корневое значение плана должно быть объектом, получен {type(parsed).__name__}.")
     return parsed
@@ -329,6 +369,46 @@ def validate_plan(plan: dict[str, Any]) -> tuple[str, list[dict[str, Any]], Any]
             + json.dumps(ignored_metadata, ensure_ascii=False, sort_keys=True)
         )
     return summary.strip(), normalized_patches, clarification
+
+
+def apply_patches(
+    original_files: dict[str, str],
+    patches: list[dict[str, str]],
+) -> tuple[dict[str, str], list[str]]:
+    """Build a complete patched snapshot in memory; never mutate originals."""
+    updated_files = dict(original_files)
+    total_patch_bytes = 0
+    if len(patches) > MAX_PATCHES:
+        raise AgentError("Модель предложила слишком много операций замены.")
+    for number, patch in enumerate(patches, start=1):
+        if not isinstance(patch, dict):
+            raise AgentError(f"Операция {number} имеет неверный формат.")
+        filename = patch.get("file")
+        if not isinstance(filename, str) or filename not in APP_FILES:
+            raise AgentError(f"Операция {number}: файл {filename!r} не входит в разрешённый список.")
+        find = patch.get("find")
+        replacement = patch.get("replace")
+        if not isinstance(find, str) or not isinstance(replacement, str):
+            raise AgentError(f"Операция {number}: find и replace должны быть строками.")
+        total_patch_bytes += len(find.encode("utf-8")) + len(replacement.encode("utf-8"))
+        if not find or total_patch_bytes > MAX_PATCH_TEXT:
+            raise AgentError("Пустой фрагмент или превышен общий лимит размера патчей.")
+        occurrences = updated_files[filename].count(find)
+        if occurrences != 1:
+            raise AgentError(
+                f"Операция {number} ({filename}): исходный фрагмент найден {occurrences} раз вместо одного. "
+                "Изменения не применены."
+            )
+        updated_files[filename] = updated_files[filename].replace(find, replacement, 1)
+
+    changed_files = [
+        filename for filename in APP_FILES
+        if updated_files[filename] != original_files[filename]
+    ]
+    for filename in changed_files:
+        if len(updated_files[filename].encode("utf-8")) > MAX_FILE_BYTES[filename]:
+            raise AgentError(f"После изменений {filename} превысил допустимый размер.")
+    return updated_files, changed_files
 
 
 def write_output(changed: bool, message: str, usage_summary: str = "") -> None:
@@ -522,33 +602,7 @@ def run() -> int:
         print(summary)
         return 0
 
-    updated_files = dict(original_files)
-    total_patch_bytes = 0
-    for number, patch in enumerate(patches, start=1):
-        if not isinstance(patch, dict):
-            raise AgentError(f"Операция {number} имеет неверный формат.")
-        filename = patch.get("file")
-        if filename not in APP_FILES:
-            raise AgentError(f"Операция {number}: файл {filename!r} не входит в разрешённый список.")
-        find = patch.get("find")
-        replacement = patch.get("replace")
-        if not isinstance(find, str) or not isinstance(replacement, str):
-            raise AgentError(f"Операция {number}: find и replace должны быть строками.")
-        total_patch_bytes += len(find.encode("utf-8")) + len(replacement.encode("utf-8"))
-        if not find or total_patch_bytes > MAX_PATCH_TEXT:
-            raise AgentError("Пустой фрагмент или превышен общий лимит размера патчей.")
-        occurrences = updated_files[filename].count(find)
-        if occurrences != 1:
-            raise AgentError(
-                f"Операция {number} ({filename}): исходный фрагмент найден {occurrences} раз вместо одного. "
-                "Изменения не применены."
-            )
-        updated_files[filename] = updated_files[filename].replace(find, replacement, 1)
-
-    changed_files = [
-        filename for filename in APP_FILES
-        if updated_files[filename] != original_files[filename]
-    ]
+    updated_files, changed_files = apply_patches(original_files, patches)
     if not changed_files:
         write_output(False, summary or "После применения плана содержимое приложения не изменилось.", usage_summary)
         return 0
