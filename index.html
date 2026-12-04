@@ -1027,10 +1027,19 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     heartColorIntervalId = setInterval(refreshTitleHeartColor, HEART_COLOR_CHANGE_INTERVAL);
   }
 
+  let lastHeartColor = null;
   function refreshTitleHeartColor() {
     const heart = document.querySelector('.title-heart');
     if (!heart) return;
-    const color = HEART_COLORS[Math.floor(Math.random() * HEART_COLORS.length)];
+    let color = HEART_COLORS[Math.floor(Math.random() * HEART_COLORS.length)];
+    if (HEART_COLORS.length > 1) {
+      let attempts = 0;
+      while (color === lastHeartColor && attempts < 10) {
+        color = HEART_COLORS[Math.floor(Math.random() * HEART_COLORS.length)];
+        attempts++;
+      }
+    }
+    lastHeartColor = color;
     heart.style.color = color;
     document.documentElement.style.setProperty('--heart-color', color);
   }
