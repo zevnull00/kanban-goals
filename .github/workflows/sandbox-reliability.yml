@@ -1,0 +1,51 @@
+name: Sandbox reliability tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "agent/**"
+      - "api.php"
+      - "index.html"
+      - "tests/**"
+      - ".github/workflows/sandbox-reliability.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  reliability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout sandbox branch
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Check Python and PHP syntax
+        run: |
+          python -m py_compile agent/telegram_site_agent.py tests/test_telegram_site_agent.py tests/test_php_storage.py
+          php -l api.php
+
+      - name: Check inline JavaScript syntax
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const vm = require('vm');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+          let count = 0;
+          for (const match of scripts) {
+            const source = match[1].trim();
+            if (!source) continue;
+            new vm.Script(source, { filename: 'inline-script-' + (++count) + '.js' });
+          }
+          console.log('Validated ' + count + ' inline JavaScript block(s).');
+          NODE
+
+      - name: Run isolated reliability tests
+        run: python -m unittest discover -s tests -v
