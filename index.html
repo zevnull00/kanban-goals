@@ -462,7 +462,7 @@ body[data-theme="dark"] .auth-error{color:#f0aaa0!important}
 .project-task-row[draggable="true"]{cursor:grab}
 .project-task-row.dragging{opacity:.45;border-style:dashed}
 .project-task-row.drop-target{outline:2px dashed var(--project-color);outline-offset:2px}
-.project-task-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,.8fr) auto;align-items:center}
+.project-task-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,.6fr) minmax(125px,.4fr) minmax(135px,.45fr) auto;gap:8px;align-items:center}
 .project-task-form textarea{min-height:40px;height:40px;resize:vertical;font-size:.85rem;padding:7px 9px}
 .direction-task-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,.8fr) auto;gap:8px;margin:0 0 12px}
 .direction-task-form textarea{min-height:40px;height:40px;resize:vertical;font-size:.85rem;padding:7px 9px}
@@ -1541,6 +1541,12 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
             <form class="project-task-form" data-project-task-form="${escapeHTML(project.id)}">
               <input name="title" maxlength="180" required placeholder="Добавить задачу в проект…" aria-label="Новая задача проекта">
               <textarea name="comment" maxlength="2000" rows="1" placeholder="Пояснение к задаче (необязательно)" aria-label="Пояснение к новой задаче проекта"></textarea>
+              <input type="date" name="dueDate" aria-label="Дедлайн задачи (необязательно)" title="Дедлайн задачи">
+              <select name="priority" aria-label="Приоритет задачи">
+                <option value="">Без флажка</option>
+                <option value="high">🔴 Большой</option>
+                <option value="medium">🟡 Средний</option>
+              </select>
               <button class="btn" type="submit">＋ Добавить задачу</button>
             </form>
             ${project.tasks.length ? `<ul class="project-task-list">${project.tasks.map((task, taskIndex) => {
@@ -1703,11 +1709,15 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       const project = state.projects.find(item => item.id === form.dataset.projectTaskForm);
       const title = form.elements.title.value.trim();
       const comment = form.elements.comment.value.trim();
+      const dueDate = form.elements.dueDate.value;
+      const priority = form.elements.priority.value;
       if (!project || !title) return;
       const stamp = nowISO();
-      project.tasks.push({ id: uid(), title, comment, done: false, completedAt: '', boardCardId: '', createdAt: stamp, updatedAt: stamp });
+      const task = { id: uid(), title, comment, done: false, completedAt: '', boardCardId: '', dueDate, priority, deadlineId: '', createdAt: stamp, updatedAt: stamp };
+      project.tasks.push(task);
       project.updatedAt = stamp;
-      saveState(); renderDirections(); showToast('Задача добавлена в проект.');
+      syncDeadlineFromTask(project, task);
+      saveState(); renderDirections(); renderDeadlines(); showToast(dueDate ? 'Задача добавлена в проект и в дедлайны.' : 'Задача добавлена в проект.');
     }));
 
     content.querySelectorAll('[data-project-edit]').forEach(btn => btn.addEventListener('click', () => {
@@ -1721,7 +1731,8 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       if (description !== null) project.description = description.trim();
       project.updatedAt = nowISO();
       state.cards.filter(card => card.projectId === project.id).forEach(card => { card.projectName = project.name; });
-      saveState(); renderDirections(); render(); renderReport();
+      state.deadlines.filter(item => item.projectId === project.id).forEach(item => { item.projectName = project.name; item.updatedAt = nowISO(); });
+      saveState(); renderDirections(); render(); renderReport(); renderDeadlines();
     }));
 
     content.querySelectorAll('[data-project-delete]').forEach(btn => btn.addEventListener('click', () => {
@@ -1757,7 +1768,11 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
         projectId: project.id, projectName: project.name, projectTaskId: task.id };
       state.cards.push(card);
       task.boardCardId = card.id; task.done = false; task.completedAt = ''; task.updatedAt = stamp;
-      saveState(); renderDirections(); render(); showToast('Задача отправлена на доску.');
+      if (task.deadlineId) {
+        const linkedDeadline = state.deadlines.find(item => item.id === task.deadlineId);
+        if (linkedDeadline) { linkedDeadline.boardCardId = card.id; linkedDeadline.updatedAt = stamp; }
+      }
+      saveState(); renderDirections(); render(); renderDeadlines(); showToast('Задача отправлена на доску.');
     }));
 
     content.querySelectorAll('[data-project-task-to-direction]').forEach(btn => btn.addEventListener('click', () => {
@@ -1802,10 +1817,19 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
         if (!title.trim()) { alert('Текст задачи не может быть пустым.'); return; }
         const comment = prompt('Пояснение к задаче:', task.comment || '');
         if (comment === null) return;
-        task.title = title.trim(); task.comment = comment.trim(); task.updatedAt = nowISO();
+        const dueDateInput = prompt('Дата дедлайна (ГГГГ-ММ-ДД, оставь пустым, чтобы убрать):', task.dueDate || '');
+        if (dueDateInput === null) return;
+        const trimmedDate = dueDateInput.trim();
+        if (trimmedDate && !/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate)) { alert('Дата должна быть в формате ГГГГ-ММ-ДД.'); return; }
+        const priorityInput = prompt('Приоритет (большой/средний/нет):', task.priority === 'high' ? 'большой' : task.priority === 'medium' ? 'средний' : 'нет');
+        if (priorityInput === null) return;
+        const normalizedPriority = priorityInput.trim().toLowerCase();
+        const priority = normalizedPriority.startsWith('бол') ? 'high' : normalizedPriority.startsWith('сред') ? 'medium' : '';
+        task.title = title.trim(); task.comment = comment.trim(); task.dueDate = trimmedDate; task.priority = priority; task.updatedAt = nowISO();
         const card = projectTaskCard(task);
         if (card) { card.title = task.title; card.comment = task.comment; card.updatedAt = nowISO(); }
-        saveState(); renderDirections(); render(); renderReport();
+        syncDeadlineFromTask(project, task);
+        saveState(); renderDirections(); render(); renderReport(); renderDeadlines();
         return;
       }
     }));
@@ -1825,12 +1849,15 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       for (const project of state.projects) {
         const task = project.tasks.find(item => item.id === btn.dataset.projectTaskDelete);
         if (!task) continue;
-        if (!confirm(`Удалить задачу «${task.title}»? Связанная карточка на доске также будет удалена.`)) return;
+        if (!confirm(`Удалить задачу «${task.title}»? Связанная карточка на доске и дедлайн задачи также будут удалены.`)) return;
         const linkedCard = state.cards.find(card => card.projectTaskId === task.id || (task.boardCardId && card.id === task.boardCardId));
         if (linkedCard) state.cards = state.cards.filter(card => card.id !== linkedCard.id);
+        if (task.deadlineId) {
+          state.deadlines = state.deadlines.filter(item => !(item.id === task.deadlineId && item.projectTaskId === task.id));
+        }
         project.tasks = project.tasks.filter(item => item.id !== task.id);
         project.updatedAt = nowISO();
-        saveState(); renderDirections(); render(); renderReport();
+        saveState(); renderDirections(); render(); renderReport(); renderDeadlines();
         return;
       }
     }));
@@ -2095,6 +2122,41 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     deadline.projectTaskId = task.id;
     deadline.updatedAt = nowISO();
     return true;
+  }
+  function syncDeadlineFromTask(project, task) {
+    const stamp = nowISO();
+    if (!task.dueDate) {
+      if (task.deadlineId) {
+        const existing = state.deadlines.find(item => item.id === task.deadlineId);
+        if (existing && existing.projectTaskId === task.id) {
+          state.deadlines = state.deadlines.filter(item => item.id !== existing.id);
+        }
+        task.deadlineId = '';
+      }
+      return;
+    }
+    let deadline = task.deadlineId ? state.deadlines.find(item => item.id === task.deadlineId) : null;
+    if (deadline) {
+      deadline.title = task.title;
+      deadline.dueDate = task.dueDate;
+      deadline.direction = project.direction;
+      deadline.priority = task.priority || '';
+      deadline.projectId = project.id;
+      deadline.projectName = project.name;
+      deadline.projectTaskId = task.id;
+      deadline.boardCardId = task.boardCardId || deadline.boardCardId || '';
+      deadline.comment = task.comment || '';
+      deadline.updatedAt = stamp;
+    } else {
+      deadline = {
+        id: uid(), title: task.title, dueDate: task.dueDate, direction: project.direction,
+        priority: task.priority || '', projectId: project.id, projectName: project.name,
+        projectTaskId: task.id, boardCardId: task.boardCardId || '', comment: task.comment || '',
+        createdAt: stamp, updatedAt: stamp
+      };
+      state.deadlines.push(deadline);
+      task.deadlineId = deadline.id;
+    }
   }
   function sendDeadlineToBoard(deadline) {
     let project = state.projects.find(item => item.id === deadline.projectId);
