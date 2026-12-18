@@ -477,6 +477,11 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
 }
 
 .shopping-form{display:flex;gap:8px;margin:0 0 14px}
+.archive-section{margin-top:28px}
+.archive-project-btn{opacity:.4;font-size:.72rem;padding:2px 6px;border-radius:7px;background:transparent;box-shadow:none}
+.archive-project-btn:hover,.archive-project-btn:focus-visible{opacity:1}
+.archive-project summary{cursor:pointer;color:var(--muted);font-size:.86rem;margin:8px 0}
+.archive-project .project-task-list{margin-top:8px}
 .shopping-form input{flex:1}
 .shopping-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--white);border:1px solid var(--line);border-radius:11px;padding:10px 11px}
 .shopping-item.done .shopping-item-text{text-decoration:line-through;color:var(--muted)}
@@ -865,7 +870,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
 
     // Однократный перенос старого состояния из браузера в серверное хранилище.
     let initialData = {
-      schemaVersion: 4, cards: [], weekly: [], directionTasks: [],
+      schemaVersion: 5, cards: [], weekly: [], directionTasks: [],
       projects: [], deadlines: [], customNotes: [], shoppingList: []
     };
     try {
@@ -940,13 +945,13 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
   if (!boot || !boot.data) return;
 
   // Версия схемы данных, сохраняемых на сервере.
-  const SCHEMA_VERSION = 4;
+  const SCHEMA_VERSION = 5;
   const DIRECTIONS = {
     career: { label: '💼 Карьера', color: 'var(--career)' },
     health: { label: '🧘 Здоровье', color: 'var(--health)' },
     study: { label: '📚 Учёба', color: 'var(--study)' },
     home: { label: '🏠 Быт', color: 'var(--home)' },
-    life: { label: '💕 Жизнь', color: 'var(--life)' }
+    life: { label: '💕 Жизнь', color: 'var(--life)', hidden: true }
   };
   const COLUMNS = [
     { id: 'backlog', title: 'Хотелось бы начать', subtitle: 'Идеи, к которым можно вернуться' },
@@ -1244,6 +1249,8 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       id: String(project.id || uid()), name: project.name.trim(), direction: project.direction,
       description: project.description || '',
       tasks: Array.isArray(project.tasks) ? project.tasks.map(normalizeProjectTask) : [],
+      archived: Boolean(project.archived),
+      archivedAt: typeof project.archivedAt === 'string' ? project.archivedAt : '',
       createdAt: project.createdAt || stamp, updatedAt: project.updatedAt || stamp
     };
   }
@@ -1368,6 +1375,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
 
   // Отрисовка доски. В «Готово» попадают только задачи, завершённые в выбранную неделю.
   function render() {
+    syncDirectionOptions();
     const filter = $('#directionFilter').value;
     const week = selectedWeek();
     const { start, end } = weekRange(week);
@@ -1508,8 +1516,9 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     const content = $('#directionContent');
     if (!tabs || !content) return;
 
-    tabs.innerHTML = Object.entries(DIRECTIONS).map(([id, dir]) => {
-      const projectCount = state.projects.filter(project => project.direction === id).length;
+    if (!directionTabVisible(currentDirection)) currentDirection = 'career';
+    tabs.innerHTML = Object.entries(DIRECTIONS).filter(([id]) => directionTabVisible(id)).map(([id, dir]) => {
+      const projectCount = state.projects.filter(project => project.direction === id && !project.archived).length;
       const directionTasksCount = state.directionTasks.filter(task => task.direction === id).length;
       const unassignedCardsCount = state.cards.filter(card => card.direction === id && !card.projectId).length;
       const looseCount = directionTasksCount + unassignedCardsCount;
@@ -1517,7 +1526,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     }).join('');
 
     const dir = DIRECTIONS[currentDirection];
-    const projects = state.projects.filter(project => project.direction === currentDirection);
+    const projects = state.projects.filter(project => project.direction === currentDirection && !project.archived);
     const tasks = state.directionTasks.filter(task => task.direction === currentDirection);
     const unassignedCards = state.cards.filter(card => card.direction === currentDirection && !card.projectId);
     const cardCount = state.cards.filter(card => card.direction === currentDirection).length;
@@ -1535,7 +1544,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
           <article class="project-card" data-project-id="${escapeHTML(project.id)}" style="--project-color:${dir.color}">
             <div class="project-card-head"><div><h3>${escapeHTML(project.name)} <span class="count">${project.tasks.length} задач</span></h3>
               ${project.description ? `<p class="project-description">${escapeHTML(project.description)}</p>` : ''}</div>
-              <div class="project-actions"><button class="icon-btn" data-project-edit="${escapeHTML(project.id)}">Изменить проект</button>
+              <div class="project-actions"><button class="icon-btn archive-project-btn" type="button" data-project-archive="${escapeHTML(project.id)}" title="Отправить проект в архив" aria-label="Отправить проект в архив">🗄 архив</button><button class="icon-btn" data-project-edit="${escapeHTML(project.id)}">Изменить проект</button>
                 <button class="icon-btn danger" data-project-delete="${escapeHTML(project.id)}">Удалить</button></div>
             </div>
             <form class="project-task-form" data-project-task-form="${escapeHTML(project.id)}">
@@ -1735,6 +1744,10 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       saveState(); renderDirections(); render(); renderReport(); renderDeadlines();
     }));
 
+    content.querySelectorAll('[data-project-archive]').forEach(btn => btn.addEventListener('click', () => {
+      setProjectArchived(btn.dataset.projectArchive, true);
+    }));
+
     content.querySelectorAll('[data-project-delete]').forEach(btn => btn.addEventListener('click', () => {
       const project = state.projects.find(item => item.id === btn.dataset.projectDelete);
       if (!project || !confirm(`Удалить проект «${project.name}»? Связанные карточки на доске останутся, но потеряют связь с проектом.`)) return;
@@ -1876,6 +1889,107 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     }));
   }
 
+  // Скрытое направление (life) остаётся в модели данных, чтобы старые записи не терялись.
+  // Его вкладка и пункты списков показываются только если в нём уже есть данные.
+  const DIRECTION_SELECT_IDS = ['directionFilter', 'goalDirection', 'reportDirection', 'deadlineDirectionFilter', 'deadlineDirection'];
+  function directionHasData(id) {
+    return state.cards.some(item => item.direction === id) ||
+      state.projects.some(item => item.direction === id) ||
+      state.directionTasks.some(item => item.direction === id) ||
+      state.deadlines.some(item => item.direction === id);
+  }
+  function directionTabVisible(id) {
+    const dir = DIRECTIONS[id];
+    if (!dir) return false;
+    if (!dir.hidden) return true;
+    return state.cards.some(item => item.direction === id) ||
+      state.projects.some(item => item.direction === id && !item.archived) ||
+      state.directionTasks.some(item => item.direction === id);
+  }
+  function syncDirectionOptions() {
+    DIRECTION_SELECT_IDS.forEach(selectId => {
+      const select = $('#' + selectId);
+      if (!select) return;
+      Object.entries(DIRECTIONS).forEach(([key, dir]) => {
+        if (!dir.hidden) return;
+        const existing = [...select.options].find(option => option.value === key);
+        const show = directionHasData(key);
+        if (show && !existing) {
+          const option = document.createElement('option');
+          option.value = key;
+          option.textContent = dir.label;
+          select.appendChild(option);
+        } else if (!show && existing && select.value !== key) {
+          existing.remove();
+        }
+      });
+    });
+  }
+
+  // Архив проектов: проект и его задачи остаются в данных, меняются только флаги archived/archivedAt.
+  function ensureArchiveSection() {
+    let section = $('#archiveSection');
+    if (section) return section;
+    const panel = document.querySelector('[data-view-panel="reports"]');
+    if (!panel) return null;
+    section = document.createElement('section');
+    section.id = 'archiveSection';
+    section.className = 'archive-section';
+    section.setAttribute('aria-label', 'Архив проектов');
+    section.innerHTML = '<div class="section-head"><div><h2>Архив проектов</h2><p>Проекты, отправленные в архив. Их можно вернуть обратно в направление.</p></div></div>' +
+      '<p class="report-count" id="archiveCount" aria-live="polite"></p><div class="project-list" id="archivedProjectsList"></div>';
+    panel.appendChild(section);
+    return section;
+  }
+  function setProjectArchived(id, archived) {
+    const project = state.projects.find(item => item.id === id);
+    if (!project) return;
+    const stamp = nowISO();
+    project.archived = Boolean(archived);
+    project.archivedAt = archived ? stamp : '';
+    project.updatedAt = stamp;
+    saveState();
+    renderDirections();
+    renderReport();
+    renderDeadlines();
+    showToast(archived ? 'Проект отправлен в архив.' : 'Проект возвращён из архива.');
+  }
+  function renderArchivedProjects() {
+    const section = ensureArchiveSection();
+    if (!section) return;
+    const list = $('#archivedProjectsList');
+    const count = $('#archiveCount');
+    const direction = $('#reportDirection').value;
+    const items = state.projects
+      .filter(project => project.archived && (direction === 'all' || project.direction === direction))
+      .sort((a, b) => String(b.archivedAt || b.updatedAt || '').localeCompare(String(a.archivedAt || a.updatedAt || '')));
+    count.textContent = `Проектов в архиве: ${items.length}`;
+    if (!items.length) {
+      list.innerHTML = '<div class="empty">В архиве пока нет проектов. Отправить проект сюда можно кнопкой «🗄 архив» в карточке проекта на вкладке «Направления».</div>';
+      return;
+    }
+    list.innerHTML = items.map(project => {
+      const dir = DIRECTIONS[project.direction];
+      const tasks = project.tasks.map(task => {
+        const card = projectTaskCard(task);
+        return { task, done: card ? card.column === 'done' : task.done };
+      });
+      const doneCount = tasks.filter(entry => entry.done).length;
+      const at = project.archivedAt || project.updatedAt;
+      return `<article class="project-card archive-project" style="--project-color:${dir ? dir.color : 'var(--muted)'}">
+        <div class="project-card-head"><div><h3>${escapeHTML(project.name)} <span class="count">выполнено ${doneCount} из ${tasks.length}</span></h3>
+          ${project.description ? `<p class="project-description">${escapeHTML(project.description)}</p>` : ''}
+          <p class="project-task-meta">${escapeHTML(dir ? dir.label : '')}${at ? ' · В архиве с ' + escapeHTML(formatDateTime(at)) : ''}</p></div>
+          <div class="project-actions"><button class="icon-btn" type="button" data-project-restore="${escapeHTML(project.id)}">Вернуть из архива</button></div>
+        </div>
+        ${tasks.length ? `<details><summary>Задачи проекта (${tasks.length})</summary><ul class="project-task-list">${tasks.map(entry => `<li class="project-task-row ${entry.done ? 'done' : ''}"><div class="project-task-main"><div class="project-task-title">${escapeHTML(entry.task.title)}</div></div><span class="project-task-status">${entry.done ? 'Выполнено' : 'Не выполнено'}</span></li>`).join('')}</ul></details>` : '<p class="project-task-meta">В проекте не было задач.</p>'}
+      </article>`;
+    }).join('');
+    list.querySelectorAll('[data-project-restore]').forEach(btn => btn.addEventListener('click', () => {
+      setProjectArchived(btn.dataset.projectRestore, false);
+    }));
+  }
+
   // Таблица светофора по неделям.
   function renderSignals() {
     const tbody = $('#signalTableBody');
@@ -1938,6 +2052,8 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
   }
   function renderReport() {
     const tbody = $('#completedTasksBody');
+    syncDirectionOptions();
+    renderArchivedProjects();
     if (!tbody) return;
     const rows = filteredReportRows();
     $('#reportCount').textContent = `Найдено выполненных задач: ${rows.length}`;
@@ -2054,7 +2170,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     select.value = [...select.options].some(option => option.value === current) ? current : 'all';
   }
   function deadlineProjectOptions(direction, selectedId = '') {
-    const projects = state.projects.filter(project => project.direction === direction);
+    const projects = state.projects.filter(project => project.direction === direction && (!project.archived || project.id === selectedId));
     return '<option value="">Без проекта</option>' + projects.map(project =>
       `<option value="${escapeHTML(project.id)}" ${project.id === selectedId ? 'selected' : ''}>${escapeHTML(project.name)}</option>`
     ).join('');
@@ -2221,6 +2337,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
   function renderDeadlines() {
     const body = $('#deadlinesTableBody');
     if (!body) return;
+    syncDirectionOptions();
     $('#deadlinePeriodMode').value = deadlinePeriodMode;
     $('#deadlineAnchorDate').value = deadlineAnchorDate;
     refreshDeadlineProjectFilter();
@@ -2236,7 +2353,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
       return;
     }
     body.innerHTML = rows.map(item => {
-      const projects = state.projects.filter(project => project.direction === item.direction)
+      const projects = state.projects.filter(project => project.direction === item.direction && (!project.archived || project.id === item.projectId))
         .sort((a,b) => a.name.localeCompare(b.name, 'ru'));
       const projectOptions = '<option value="">Выбрать проект…</option>' + projects.map(project =>
         `<option value="${escapeHTML(project.id)}" ${project.id === item.projectId ? 'selected' : ''}>${escapeHTML(project.name)}</option>`
@@ -2327,6 +2444,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
   function openDeadline(id = null) {
     const item = id ? state.deadlines.find(deadline => deadline.id === id) : null;
     editingDeadlineId = id;
+    syncDirectionOptions();
     $('#deadlineDialogTitle').textContent = item ? 'Изменить дедлайн' : 'Новый дедлайн';
     $('#deadlineTitle').value = item?.title || '';
     $('#deadlineDate').value = item?.dueDate || localDateString();
@@ -2447,7 +2565,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
   function populateGoalProjects(direction, selectedId = '') {
     const select = $('#goalProject');
     if (!select) return;
-    const items = state.projects.filter(project => project.direction === direction);
+    const items = state.projects.filter(project => project.direction === direction && (!project.archived || project.id === selectedId));
     select.innerHTML = '<option value="">Без проекта</option>' + items.map(project =>
       `<option value="${escapeHTML(project.id)}">${escapeHTML(project.name)}</option>`
     ).join('');
@@ -2510,6 +2628,7 @@ body[data-theme="dark"] .project-task-row{background:color-mix(in srgb,var(--pro
     if (!isCurrentWeekSelected()) { showToast('Историческая неделя доступна только для просмотра.'); return; }
     editingId = id;
     const card = id ? state.cards.find(c => c.id === id) : null;
+    syncDirectionOptions();
     $('#goalDialogTitle').textContent = card ? 'Изменить цель' : 'Новая цель';
     $('#goalTitle').value = card?.title || '';
     $('#goalDirection').value = card?.direction || 'career';
